@@ -11,6 +11,7 @@ use rmpv::decode::read_value;
 use skia_safe::Color4f;
 use strum::AsRefStr;
 
+use super::DiffRibbonPair;
 use super::RestartDetails;
 use crate::editor::Colors;
 use crate::editor::CursorMode;
@@ -485,6 +486,8 @@ pub enum RedrawEvent {
         metadata: Option<ScrollbarWindowMetadata>,
     },
     NeovideIntroBannerAllowed(bool),
+    /// Bands between diff windows, sent by a plugin and keyed by Neovim window ids.
+    DiffRibbons(Vec<DiffRibbonPair>),
 }
 
 /// Buffer identity and scrollbar eligibility reported for a Neovim window.

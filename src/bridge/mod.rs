@@ -7,6 +7,7 @@
 mod api_info;
 mod clipboard;
 mod command;
+mod diff_ribbon;
 mod events;
 mod handler;
 pub mod session;
@@ -29,6 +30,8 @@ pub use command::OpenMode;
 pub use command::create_blocking_nvim_command;
 #[cfg(test)]
 pub use command::create_tokio_nvim_command;
+pub use diff_ribbon::DiffRibbon;
+pub use diff_ribbon::DiffRibbonPair;
 pub use events::*;
 use futures::StreamExt;
 pub use handler::NeovimHandler;

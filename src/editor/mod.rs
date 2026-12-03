@@ -1,4 +1,5 @@
 mod cursor;
+mod diff_ribbons;
 mod draw_command_batcher;
 mod grid;
 mod intro;
@@ -20,6 +21,7 @@ use std::time::Instant;
 pub use cursor::Cursor;
 pub use cursor::CursorMode;
 pub use cursor::CursorShape;
+use diff_ribbons::DiffRibbonTracker;
 pub use draw_command_batcher::DrawCommandBatcher;
 use intro::IntroMessageExtender;
 use intro::IntroProcessing;
@@ -191,6 +193,9 @@ pub struct Editor {
     active_editor_grid: Option<u64>,
     #[cfg(target_os = "macos")]
     scrollbar_windows: HashMap<u64, ScrollbarWindowMetadata>,
+    /// Diff bands, sent at each flush so they reach the screen together with the scroll or
+    /// edit that changed them.
+    diff_ribbons: DiffRibbonTracker,
 }
 
 impl Editor {
@@ -217,6 +222,7 @@ impl Editor {
             active_editor_grid: None,
             #[cfg(target_os = "macos")]
             scrollbar_windows: HashMap::new(),
+            diff_ribbons: DiffRibbonTracker::default(),
             mode_list: Vec::new(),
             draw_command_batcher: DrawCommandBatcher::new(),
             current_mode_index: None,
@@ -239,6 +245,24 @@ impl Editor {
     fn send_draw_batch(&self, batch: Vec<DrawCommand>) {
         let payload = EventPayload::for_route(batch.into(), self.route_id);
         let _ = self.event_loop_proxy.send_event(payload);
+    }
+
+    /// Send the diff bands with the grids that show their windows, moved by what each window
+    /// scrolled since the plugin measured them.
+    fn queue_diff_ribbons(&mut self) {
+        if self.diff_ribbons.is_idle() {
+            return;
+        }
+
+        let grids: HashMap<u64, u64> = self
+            .windows
+            .iter()
+            .filter_map(|(&grid, window)| Some((window.visible_tiled_layout()?.window, grid)))
+            .collect();
+
+        if let Some(pairs) = self.diff_ribbons.flush(&grids) {
+            self.draw_command_batcher.queue(DrawCommand::DiffRibbons(pairs));
+        }
     }
 
     fn update_window_viewport(&mut self, grid: u64, viewport: WindowViewport) {
@@ -327,6 +351,8 @@ impl Editor {
                         ),
                     ));
                 }
+
+                self.queue_diff_ribbons();
 
                 if let Some(batch) = self.draw_command_batcher.finish_batch() {
                     self.send_draw_batch(batch);
@@ -538,6 +564,7 @@ impl Editor {
             } => {
                 tracy_zone!("EditorWindowViewport");
                 self.set_ui_ready();
+                self.diff_ribbons.record_viewport(grid, top_line, scroll_delta);
                 if let Some(scroll_delta) = scroll_delta {
                     self.draw_command_batcher.queue(DrawCommand::Window {
                         grid_id: grid,
@@ -576,6 +603,7 @@ impl Editor {
                     metadata,
                 );
             }
+            RedrawEvent::DiffRibbons(pairs) => self.diff_ribbons.receive(pairs),
             RedrawEvent::NeovideIntroBannerAllowed(allowed) => {
                 self.intro_message_extender.set_sponsor_allowed(
                     allowed,
@@ -588,6 +616,7 @@ impl Editor {
     }
 
     fn close_window(&mut self, grid: u64) {
+        self.diff_ribbons.forget_grid(grid);
         #[cfg(target_os = "macos")]
         {
             if self.active_editor_grid == Some(grid) {

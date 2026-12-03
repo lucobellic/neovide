@@ -229,11 +229,7 @@ impl GridRenderer {
 
         if let Some(underline_style) = style.underline {
             let stroke_size = self.shaper.stroke_size();
-            // Measure the underline offset from the baseline position snapped to a whole pixel
-            let baseline_position = self.shaper.baseline_offset().round();
-            // The underline should be at least 1 pixel below the baseline
-            let underline_position =
-                baseline_position - self.shaper.underline_offset().min(-1.).round();
+            let underline_position = underline_position(&mut self.shaper);
             let p1 = PixelPos::new(region.min.x, underline_position);
             let p2 = PixelPos::new(region.max.x, underline_position);
 
@@ -301,6 +297,18 @@ impl GridRenderer {
         (text_drawn, false)
     }
 
+    fn underline_stroke_width(&self, stroke_size: f32) -> f32 {
+        let underline_stroke_scale = self.settings.get::<RendererSettings>().underline_stroke_scale;
+        // at least 1 and in whole pixels
+        (stroke_size * underline_stroke_scale).max(1.).round()
+    }
+
+    /// Top and thickness of a plain underline, measured from the top of its line.
+    pub fn underline_band(&mut self) -> (f32, f32) {
+        let stroke_size = self.shaper.stroke_size();
+        (underline_position(&mut self.shaper), self.underline_stroke_width(stroke_size))
+    }
+
     fn draw_underline(
         &self,
         canvas: &Canvas,
@@ -316,9 +324,7 @@ impl GridRenderer {
         let mut underline_paint = Paint::default();
         underline_paint.set_anti_alias(false);
         underline_paint.set_blend_mode(BlendMode::SrcOver);
-        let underline_stroke_scale = self.settings.get::<RendererSettings>().underline_stroke_scale;
-        // at least 1 and in whole pixels
-        let stroke_width = (stroke_size * underline_stroke_scale).max(1.).round();
+        let stroke_width = self.underline_stroke_width(stroke_size);
 
         // offset y by width / 2 to align the *top* of the underline with p1 and p2
         let offset = stroke_width / 2.;
@@ -381,4 +387,12 @@ impl GridRenderer {
 
         canvas.restore();
     }
+}
+
+/// Distance from the top of a line to the top of its underline.
+fn underline_position(shaper: &mut CachingShaper) -> f32 {
+    // Measure the underline offset from the baseline position snapped to a whole pixel
+    let baseline_position = shaper.baseline_offset().round();
+    // The underline should be at least 1 pixel below the baseline
+    baseline_position - shaper.underline_offset().min(-1.).round()
 }

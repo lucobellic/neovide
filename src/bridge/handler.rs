@@ -32,6 +32,7 @@ use crate::bridge::RedrawEvent;
 use crate::bridge::SessionTransition;
 use crate::bridge::clipboard::get_clipboard_contents;
 use crate::bridge::clipboard::set_clipboard_contents;
+use crate::bridge::diff_ribbon::parse_diff_ribbons;
 use crate::bridge::events::parse_redraw_event;
 use crate::bridge::parse_progress_bar_event;
 use crate::bridge::send_ui;
@@ -402,6 +403,10 @@ impl Handler for NeovimHandler {
                     });
                 }
                 None => warn!("neovide.force_click called with invalid arguments: {arguments:?}"),
+            },
+            "neovide.diff_ribbons" => match parse_diff_ribbons(&arguments) {
+                Some(pairs) => self.send_redraw_event(RedrawEvent::DiffRibbons(pairs)),
+                None => warn!("neovide.diff_ribbons called with invalid arguments: {arguments:?}"),
             },
             "neovide.exec_detach_handler" => {
                 send_ui(ParallelCommand::Quit, self);

@@ -1,6 +1,7 @@
 pub mod animation_utils;
 pub mod box_drawing;
 pub mod cursor_renderer;
+mod diff_ribbon;
 pub mod fonts;
 pub mod grid_renderer;
 pub mod opengl;
@@ -58,6 +59,7 @@ use winit::window::WindowAttributes;
 
 use self::fonts::font_options::FontOptions;
 use crate::WindowSettings;
+use crate::bridge::DiffRibbonPair;
 use crate::bridge::EditorMode;
 use crate::bridge::StartupMessage;
 use crate::cmd_line::CmdLineSettings;
@@ -186,6 +188,8 @@ pub enum DrawCommand {
     UIReady,
     #[cfg(target_os = "macos")]
     ScrollbarSnapshot(ScrollbarSnapshot),
+    /// Bands between diff windows, keyed by grid ids. Replaces the previous set.
+    DiffRibbons(Vec<DiffRibbonPair>),
     Window {
         grid_id: u64,
         command: WindowDrawCommand,
@@ -210,6 +214,8 @@ pub struct Renderer {
     /// committed with this route grids, including before its OS window exists.
     #[cfg(target_os = "macos")]
     pub scrollbar_snapshot: Option<ScrollbarSnapshot>,
+    /// Bands a diff plugin asked for, drawn between the windows they link.
+    diff_ribbons: Vec<DiffRibbonPair>,
 
     profiler: profiler::Profiler,
     pub os_scale_factor: f64,
@@ -259,6 +265,7 @@ impl Renderer {
             rendered_windows,
             #[cfg(target_os = "macos")]
             scrollbar_snapshot: None,
+            diff_ribbons: Vec::new(),
             cursor_renderer,
             grid_renderer,
             current_mode,
@@ -309,6 +316,8 @@ impl Renderer {
         // layer still owns the rows below it. None disables expansion when
         // the setting is off or the main grid is not available yet.
         let bottom_fill_y = self.bottom_fill_y(settings.fill_bottom_background, grid_scale);
+
+        let ribbon_shapes = self.diff_ribbon_shapes(grid_scale);
 
         root_canvas.clear(background);
         root_canvas.save();
@@ -406,9 +415,14 @@ impl Renderer {
             })
             .collect_vec();
 
+        // Ribbons sit between floating layers by zindex, like a floating window would.
+        let window_opacity = self.settings.get::<WindowSettings>().opacity;
+        let mut ribbons_left = ribbon_shapes.as_slice();
         let floating_window_regions = floating_layers
             .into_iter()
             .flat_map(|mut layer| {
+                let below = diff_ribbon::take_below(&mut ribbons_left, layer.zindex());
+                diff_ribbon::draw(root_canvas, below, background, window_opacity);
                 layer.draw(
                     root_canvas,
                     &settings,
@@ -419,6 +433,7 @@ impl Renderer {
                 )
             })
             .collect_vec();
+        diff_ribbon::draw(root_canvas, ribbons_left, background, window_opacity);
 
         self.window_regions =
             root_window_regions.into_iter().chain(floating_window_regions).collect();
@@ -436,6 +451,16 @@ impl Renderer {
 
         #[cfg(feature = "profiling")]
         plot_skia_cache();
+    }
+
+    fn diff_ribbon_shapes(&mut self, grid_scale: GridScale) -> Vec<diff_ribbon::PairShape> {
+        if self.diff_ribbons.is_empty() {
+            return Vec::new();
+        }
+
+        let (top, thickness) = self.grid_renderer.underline_band();
+        let underline = diff_ribbon::UnderlineBand { top, thickness };
+        diff_ribbon::shapes(&self.diff_ribbons, &self.rendered_windows, grid_scale, underline)
     }
 
     fn bottom_fill_y(&self, enabled: bool, grid_scale: GridScale) -> Option<f32> {
@@ -662,6 +687,9 @@ impl Renderer {
             DrawCommand::ScrollbarSnapshot(snapshot) => {
                 self.scrollbar_snapshot = Some(snapshot);
                 result.scrollbar_changed = true;
+            }
+            DrawCommand::DiffRibbons(pairs) => {
+                self.diff_ribbons = pairs;
             }
             DrawCommand::FontChanged(new_font) => {
                 self.grid_renderer.update_font(&new_font);

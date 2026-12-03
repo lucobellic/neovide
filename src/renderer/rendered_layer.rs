@@ -39,6 +39,14 @@ pub struct FloatingLayer<'w> {
 }
 
 impl FloatingLayer<'_> {
+    /// Lowest zindex of the layer, since windows are kept in draw order.
+    pub fn zindex(&self) -> u64 {
+        self.windows
+            .first()
+            .and_then(|window| window.anchor_info.as_ref())
+            .map_or(0, |anchor| anchor.sort_order.z_index)
+    }
+
     /// The grid silhouette with the drawable edge backgrounds included.
     /// Expansion alone does not prove a window has a background to extend.
     /// The cached fills supply the added paths, and a window with no fills

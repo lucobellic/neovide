@@ -212,6 +212,25 @@ impl RenderedWindow {
         PixelRect::<f32>::from_origin_and_size(pos.into(), self.grid_size() * grid_scale)
     }
 
+    /// Pixel height of the top edge of text `row`, counted from the first row below the winbar.
+    /// It follows the scroll animation, so drawings tied to a row move with its text.
+    pub fn text_row_y(&self, row: f32, grid_scale: GridScale) -> f32 {
+        let line_height = grid_scale.height();
+        let first_row = self.viewport_margins.top as f32 - self.scroll_animation.position.floor();
+        self.pixel_region(grid_scale).min.y
+            + self.scroll_offset_pixels(line_height)
+            + (first_row + row) * line_height
+    }
+
+    /// Pixel area of the text, between the winbar and the bottom margin.
+    pub fn text_region(&self, grid_scale: GridScale) -> PixelRect<f32> {
+        let line_height = grid_scale.height();
+        let mut region = self.pixel_region(grid_scale);
+        region.min.y += self.viewport_margins.top as f32 * line_height;
+        region.max.y -= self.viewport_margins.bottom as f32 * line_height;
+        region
+    }
+
     fn grid_size(&self) -> GridSize<u32> {
         let mut size = self.grid_size;
         if matches!(self.window_type, WindowType::Message { .. }) {
@@ -1290,6 +1309,18 @@ mod tests {
         let mut window = RenderedWindow::new(BASE_GRID_ID);
         window.grid_size = GridSize::new(80, 24);
         window
+    }
+
+    #[test]
+    fn text_row_y_follows_the_scroll_animation_below_the_winbar() {
+        let mut window = rendered_window();
+        window.viewport_margins = ViewportMargins { top: 1, bottom: 0 };
+        assert_eq!(window.text_row_y(0.0, grid_scale()), 16.0);
+
+        // Half way through a scroll, the text still sits 2.5 rows below its final place.
+        window.scroll_animation.position = -2.5;
+        assert_eq!(window.text_row_y(0.0, grid_scale()), 56.0);
+        assert_eq!(window.text_row_y(2.0, grid_scale()), 88.0);
     }
 
     #[test]

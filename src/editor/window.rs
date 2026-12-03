@@ -12,7 +12,6 @@ use crate::editor::grid::CharacterGrid;
 use crate::editor::style::Style;
 use crate::renderer::WindowDrawCommand;
 use crate::renderer::box_drawing;
-#[cfg(target_os = "macos")]
 use crate::renderer::rendered_window::BASE_GRID_ID;
 use crate::units::GridRect;
 use crate::units::GridSize;
@@ -187,7 +186,6 @@ impl Window {
     }
 
     /// Returns a tiled layout only while the grid is displayed as an editor window.
-    #[cfg(target_os = "macos")]
     pub fn visible_tiled_layout(&self) -> Option<TiledWindowLayout> {
         if !self.visible
             || self.grid_id == BASE_GRID_ID
